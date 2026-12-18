@@ -1,0 +1,53 @@
+# Dead-man's switch for the Mac (OOP-63). Template: install as
+# .github/workflows/freshness.yml in the public witness repo (oop-track-record).
+#
+# The health check on the Mac can't alert when the Mac is off or asleep, which is how
+# the 26 Nov-8 Dec and 14 Dec outages happened. This job runs on GitHub every 30 minutes
+# and looks only at the witness repo: if no new seal has been pushed for MAX_HOURS, it
+# posts to ntfy, then again every REMIND_HOURS while the silence lasts. It is stateless:
+# it alerts when the silence crosses MAX_HOURS + k * REMIND_HOURS, within one 30-minute
+# window, so it may occasionally send twice or skip once when GitHub delays a run.
+#
+# Secret NTFY_TOPIC (repo settings -> Secrets and variables -> Actions) holds the topic
+# from ~/.config/oop/ntfy_topic. It never appears in this file or in the logs.
+#
+# Known false alarms: days with no NBA games produce no seals (24 Dec, the All-Star
+# break, 13-18 Feb 2027). On those days the message says "may be a day without games".
+name: freshness
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 100
+      - name: Check age of the newest seal
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          MAX_HOURS: "30"
+          REMIND_HOURS: "6"
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          last=$(git log -1 --format=%ct -- seals.tsv)
+          now=$(date +%s)
+          age_min=$(( (now - last) / 60 ))
+          over=$(( age_min - MAX_HOURS * 60 ))
+          echo "newest seal commit: $(date -u -d @"$last" +%FT%TZ), ${age_min} min ago"
+          if [ "$FORCE" = "true" ]; then
+            msg="Test from GitHub: newest seal is $((age_min / 60)) h old."
+          elif [ "$over" -ge 0 ] && [ $(( over % (REMIND_HOURS * 60) )) -lt 30 ]; then
+            msg="No new seal for $((age_min / 60)) h. The Mac may be off or asleep (its own health check can't alert then), or it may be a day without games."
+          else
+            exit 0
+          fi
+          if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC secret not set"; exit 1; fi
+          curl -fsS -o /dev/null -H "Title: Oop (GitHub)" -H "Priority: high" -H "Tags: basketball" \
+            -d "$msg" "https://ntfy.sh/$NTFY_TOPIC"
+          echo "alert sent"
