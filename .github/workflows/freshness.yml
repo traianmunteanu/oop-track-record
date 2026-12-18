@@ -4,7 +4,8 @@
 # The health check on the Mac can't alert when the Mac is off or asleep, which is how
 # the 26 Nov-8 Dec and 14 Dec outages happened. This job runs on GitHub every 30 minutes
 # and looks only at the witness repo: if no new seal has been pushed for MAX_HOURS, it
-# posts to ntfy, then again every REMIND_HOURS while the silence lasts. It is stateless:
+# posts to ntfy, then again every REMIND_HOURS while the silence lasts: "urgent" between
+# 08:00 and 00:30 Romanian time, a normal alert at night. It is stateless:
 # it alerts when the silence crosses MAX_HOURS + k * REMIND_HOURS, within one 30-minute
 # window, so it may occasionally send twice or skip once when GitHub delays a run.
 #
@@ -48,6 +49,10 @@ jobs:
             exit 0
           fi
           if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC secret not set"; exit 1; fi
-          curl -fsS -o /dev/null -H "Title: Oop (GitHub)" -H "Priority: high" -H "Tags: basketball" \
+          # Page ("urgent", iOS Time Sensitive) only 08:00-00:30 Romanian time; normal alert otherwise.
+          hm=$(TZ=Europe/Bucharest date +%H%M)
+          if [ "$hm" -ge 0800 ] || [ "$hm" -lt 0030 ]; then prio=urgent; else prio=default; fi
+          echo "priority: $prio (local $hm)"
+          curl -fsS -o /dev/null -H "Title: Oop (GitHub)" -H "Priority: $prio" -H "Tags: basketball" \
             -d "$msg" "https://ntfy.sh/$NTFY_TOPIC"
           echo "alert sent"
