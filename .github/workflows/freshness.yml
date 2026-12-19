@@ -1,19 +1,18 @@
-# Dead-man's switch for the Mac (OOP-63). Template: install as
-# .github/workflows/freshness.yml in the public witness repo (oop-track-record).
+# Dead-man's switch for the Mac (OOP-63, OOP-78). Template: install as
+# .github/workflows/freshness.yml in the public witness repo (oop-track-record), with
+# ops/witness/freshness.py as .github/freshness.py.
 #
 # The health check on the Mac can't alert when the Mac is off or asleep, which is how
-# the 26 Nov-8 Dec and 14 Dec outages happened. This job runs on GitHub every 30 minutes
-# and looks only at the witness repo: if no new seal has been pushed for MAX_HOURS, it
-# posts to ntfy, then again every REMIND_HOURS while the silence lasts: "urgent" between
-# 08:00 and 00:30 Romanian time, a normal alert at night. It is stateless:
-# it alerts when the silence crosses MAX_HOURS + k * REMIND_HOURS, within one 30-minute
-# window, so it may occasionally send twice or skip once when GitHub delays a run.
+# the 26 Nov-8 Dec and 14 Dec outages happened. Every 30 minutes this job runs
+# .github/freshness.py, which reads only this repo: it alerts when a cluster of games
+# listed in next_tipoffs.tsv is about 23 minutes from tip-off with no seal pushed in the 20 hours
+# before, and as a backstop when the list has run out and no seal came for 30 h. Days
+# without games give no alert (OOP-78). Pages ("urgent": iOS Critical Alert if on in the
+# ntfy app) only 08:00-00:30 Romanian time; normal alerts otherwise.
 #
 # Secret NTFY_TOPIC (repo settings -> Secrets and variables -> Actions) holds the topic
 # from ~/.config/oop/ntfy_topic. It never appears in this file or in the logs.
-#
-# Known false alarms: days with no NBA games produce no seals (24 Dec, the All-Star
-# break, 13-18 Feb 2027). On those days the message says "may be a day without games".
+# Test: gh workflow run freshness --repo traianmunteanu/oop-track-record (sends a message).
 name: freshness
 on:
   schedule:
@@ -28,31 +27,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 100
-      - name: Check age of the newest seal
+          fetch-depth: 200
+      - name: Check for games without a pushed seal
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          MAX_HOURS: "30"
-          REMIND_HOURS: "6"
-          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          last=$(git log -1 --format=%ct -- seals.tsv)
-          now=$(date +%s)
-          age_min=$(( (now - last) / 60 ))
-          over=$(( age_min - MAX_HOURS * 60 ))
-          echo "newest seal commit: $(date -u -d @"$last" +%FT%TZ), ${age_min} min ago"
-          if [ "$FORCE" = "true" ]; then
-            msg="Test from GitHub: newest seal is $((age_min / 60)) h old."
-          elif [ "$over" -ge 0 ] && [ $(( over % (REMIND_HOURS * 60) )) -lt 30 ]; then
-            msg="No new seal for $((age_min / 60)) h. The Mac may be off or asleep (its own health check can't alert then), or it may be a day without games."
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python3 .github/freshness.py --force
           else
-            exit 0
+            python3 .github/freshness.py
           fi
-          if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC secret not set"; exit 1; fi
-          # Page ("urgent": iOS Critical Alert if on in the ntfy app) only 08:00-00:30 Romanian time; normal alert otherwise.
-          hm=$(TZ=Europe/Bucharest date +%H%M)
-          if [ "$hm" -ge 0800 ] || [ "$hm" -lt 0030 ]; then prio=urgent; else prio=default; fi
-          echo "priority: $prio (local $hm)"
-          curl -fsS -o /dev/null -H "Title: Oop (GitHub)" -H "Priority: $prio" -H "Tags: basketball" \
-            -d "$msg" "https://ntfy.sh/$NTFY_TOPIC"
-          echo "alert sent"

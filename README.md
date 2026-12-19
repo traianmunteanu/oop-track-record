@@ -17,6 +17,9 @@ canonical form each digest is computed over) is published there from launch.
   at or after its run was signed before the game's tip-off.
 - `days.tsv`: one summary digest per UTC day, `sha256(previous day || that day's run
   digests in order)`. The first line covers everything up to 17 Dec 2026.
+- `next_tipoffs.tsv`: the first tip-off (UTC) of each of the next clusters of NBA games,
+  from the public schedule. It isn't part of the record: a check in `.github/` uses it to
+  notice when games are about to start and no new seal has arrived.
 
 Runs from 6 Nov to 18 Dec 2026 were made before this log existed. They are in the chain,
 but nobody outside saw them at the time; the first token (18 Dec 2026) fixes them from
