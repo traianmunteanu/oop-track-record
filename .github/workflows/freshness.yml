@@ -49,7 +49,7 @@ jobs:
             exit 0
           fi
           if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC secret not set"; exit 1; fi
-          # Page ("urgent", iOS Time Sensitive) only 08:00-00:30 Romanian time; normal alert otherwise.
+          # Page ("urgent": iOS Critical Alert if on in the ntfy app) only 08:00-00:30 Romanian time; normal alert otherwise.
           hm=$(TZ=Europe/Bucharest date +%H%M)
           if [ "$hm" -ge 0800 ] || [ "$hm" -lt 0030 ]; then prio=urgent; else prio=default; fi
           echo "priority: $prio (local $hm)"
