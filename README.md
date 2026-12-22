@@ -25,6 +25,13 @@ Runs from 6 Nov to 18 Dec 2026 were made before this log existed. They are in th
 but nobody outside saw them at the time; the first token (18 Dec 2026) fixes them from
 then on, and the site marks them as not witnessed when made.
 
+## Every model stays visible
+
+Every model that appears in `seals.tsv` is shown on the site with its full record, from
+its first seal to its last, including models that are later replaced or retired. A
+model is never removed to hide a bad run of results. The check below lists the models
+the site must show.
+
 ## Checking it yourself
 
 ```bash
@@ -40,6 +47,9 @@ openssl ts -reply -in tsa/$seq.tsr -text | grep 'Time stamp'
 
 # every line links to the one before
 awk -F'\t' 'NR>2 && $6!=prev{print "broken at", $1} {prev=$5}' seals.tsv
+
+# every model the site must show
+tail -n +2 seals.tsv | cut -f3 | sort -u
 ```
 
 Lines are only ever appended. A rewritten history would no longer match tokens
