@@ -1,35 +1,40 @@
-"""Dead-man's switch for the Mac, run on GitHub (OOP-63, OOP-78).
+"""Dead-man's switch for the pipeline host (OOP-63, OOP-78, OOP-80).
 
-Template: install as .github/freshness.py in the public witness repo (oop-track-record),
-next to .github/workflows/freshness.yml, which runs it every 30 minutes. Standard
-library only.
+Runs in two places, both reading only the public witness repo (oop-track-record):
+- Cloud Run job "oop-freshness" in GCP project oop-prod, started by Cloud Scheduler at :07
+  and :37 (OOP-80): the reliable trigger. The script is copied into the image from the
+  private repo (ops/witness/freshness.py); the witness repo is cloned as data only.
+- .github/freshness.py, run by .github/workflows/freshness.yml: GitHub's cron, best effort
+  (it ran only every 3-5 h on 19-21 Dec). Standard library only.
 
-The health check on the Mac can't alert when the Mac is off or asleep. This script looks
-only at the witness repo:
+The health check on the Raspberry Pi can't alert when the Pi is off, offline or has lost
+power. This script looks only at the witness repo:
 - next_tipoffs.tsv: the first tip-off of each of the next clusters of games, written by
   publish_seals.py after every run (UTC times only, nothing else);
 - the commit times of seals.tsv: when each run's seal was pushed.
 
 Rule 1 (a game without a prediction): for every listed tip-off T, on the first check from
 T - WARN_BEFORE (one check window of 30 min, so about 23 min before tip-off: still time to
-wake the Mac and get a run witnessed before the game), alert if no seal was pushed in the
+fix the Pi and get a run witnessed before the game), alert if no seal was pushed in the
 SEAL_WITHIN before. With the fixed runs (16:00 and 21:30 UTC) the newest seal can be 18 h
 before a tip-off (a 15:30 UTC Sunday game is predicted by the 21:30 run the night
 before), hence 20 h; with the dispatcher's pre-tip runs (OOP-69) about 1 h, and the
-window can shrink to 3 h. While the Mac is off the
+window can shrink to 3 h. While the Pi is down the
 list on GitHub doesn't change, so each cluster it missed alerts once. Days without
 games have no clusters, so no alert (24 Dec, the All-Star break: the old 30 h rule paged
 falsely on those).
 
 Rule 2 (backstop): if every listed tip-off is in the past and no seal was pushed for
-MAX_HOURS, alert then and every REMIND_HOURS: the Mac has been off long enough for the
+MAX_HOURS, alert then and every REMIND_HOURS: the Pi has been down long enough for the
 list to run out.
 
-Stateless: each rule fires in one 30-minute window, so a delayed GitHub run can send
-twice or skip once. Alerts page ("urgent") only 08:00-00:30 Romanian time, otherwise
-they're normal. NTFY_TOPIC comes from the repo secret and is never printed.
+Stateless: each rule fires in one 30-minute window, so a delayed GitHub run can skip once,
+or send a second copy of an alert the Cloud Run job already sent. Alerts page ("urgent") only 08:00-00:30 Romanian time, otherwise
+they're normal. NTFY_TOPIC comes from the repo secret (GitHub) or Secret
+Manager (GCP) and is never printed.
 
 Local use: python3 freshness.py --repo PATH [--now 2026-12-25T03:37Z] [--dry-run]
+Forced stale test that really alerts: --now <a time inside a rule's window> --send
 """
 import argparse
 import os
@@ -59,7 +64,7 @@ def check(now, seals, tipoffs):
         start = t - WARN_BEFORE
         if start <= now < start + WINDOW and not any(t - SEAL_WITHIN <= s <= now for s in seals):
             msgs.append(f"No prediction pushed for the games at {fmt(t)}: no seal in the "
-                        f"{SEAL_WITHIN.seconds // 3600} h before. The Mac may be off or asleep.")
+                        f"{SEAL_WITHIN.seconds // 3600} h before. The pipeline host (Pi) may be down or offline.")
     if tipoffs and max(tipoffs) >= now:
         return msgs
     last = max(seals) if seals else None
@@ -68,7 +73,7 @@ def check(now, seals, tipoffs):
     over = now - last - timedelta(hours=MAX_HOURS)
     if over >= timedelta(0) and over % timedelta(hours=REMIND_HOURS) < WINDOW:
         msgs.append(f"No new seal for {int((now - last).total_seconds() // 3600)} h and no upcoming "
-                    "games listed: the Mac has probably been off since then.")
+                    "games listed: the pipeline host (Pi) has probably been down since then.")
     return msgs
 
 
@@ -95,7 +100,9 @@ def priority(now):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--now", help="UTC time to check as of (ISO); implies --dry-run")
+    ap.add_argument("--now", help="UTC time to check as of (ISO); implies --dry-run unless --send")
+    ap.add_argument("--send", action="store_true", help="with --now: really send (forced stale test)")
+    ap.add_argument("--source", default="GitHub", help="who runs the check, shown in the alert title")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true", help="send a test message")
     a = ap.parse_args()
@@ -106,20 +113,22 @@ def main():
           f"next listed tip-off {fmt(min(upcoming)) if upcoming else 'none'}")
     msgs = check(now, seals, tipoffs)
     if a.force:
-        msgs = [f"Test from GitHub: newest seal {fmt(max(seals)) if seals else 'none'}."]
+        msgs = [f"Test from {a.source}: newest seal {fmt(max(seals)) if seals else 'none'}."]
     if not msgs:
         return
     prio = priority(now)
+    if a.now and a.send:
+        msgs = [f"[TEST, as of {fmt(now)}] {m}" for m in msgs]
     for m in msgs:
         print(f"alert ({prio}): {m}")
-    if a.dry_run or a.now:
+    if a.dry_run or (a.now and not a.send):
         return
     topic = os.environ.get("NTFY_TOPIC")
     if not topic:
         sys.exit("NTFY_TOPIC secret not set")
     for m in msgs:
         req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=m.encode(), method="POST",
-                                     headers={"Title": "Oop (GitHub)", "Priority": prio, "Tags": "basketball"})
+                                     headers={"Title": f"Oop ({a.source})", "Priority": prio, "Tags": "basketball"})
         urllib.request.urlopen(req, timeout=20).read()
     print("alert sent")
 

@@ -1,11 +1,16 @@
-# Dead-man's switch for the Mac (OOP-63, OOP-78). Template: install as
+# Dead-man's switch for the pipeline host (OOP-63, OOP-78, OOP-80). Template: install as
 # .github/workflows/freshness.yml in the public witness repo (oop-track-record), with
 # ops/witness/freshness.py as .github/freshness.py.
 #
-# The health check on the Mac can't alert when the Mac is off or asleep, which is how
-# the 26 Nov-8 Dec and 14 Dec outages happened. Every 30 minutes this job runs
-# .github/freshness.py, which reads only this repo: it alerts when a cluster of games
-# listed in next_tipoffs.tsv is about 23 minutes from tip-off with no seal pushed in the 20 hours
+# The health check on the Raspberry Pi can't alert when the Pi is off or offline. The
+# same check runs in two places:
+# - Cloud Run job "oop-freshness" in GCP (oop-prod), started by Cloud Scheduler at :07
+#   and :37 UTC: the trigger to rely on (OOP-80, ops/freshness-job/).
+# - This workflow, every 30 minutes: a second, best-effort trigger. GitHub ran this cron
+#   only every 3-5 h on 19-21 Dec 2026, so it is not what the check depends on. A late
+#   run can repeat an alert the Cloud Run job already sent ("Oop (GitHub)" in the title).
+# .github/freshness.py reads only this repo: it alerts when a cluster of games listed in
+# next_tipoffs.tsv is about 23 minutes from tip-off with no seal pushed in the 20 hours
 # before, and as a backstop when the list has run out and no seal came for 30 h. Days
 # without games give no alert (OOP-78). Pages ("urgent": iOS Critical Alert if on in the
 # ntfy app) only 08:00-00:30 Romanian time; normal alerts otherwise.
