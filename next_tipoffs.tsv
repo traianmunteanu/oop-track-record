@@ -1,7 +1,6 @@
 # First tip-off (UTC) of each of the next clusters of NBA games, from the public
 # schedule. Written by Oop's pipeline after each run; read by .github/freshness.py.
 tipoff_utc
-2026-12-31T00:00Z
 2026-12-31T18:00Z
 2026-12-31T20:00Z
 2026-12-31T23:00Z
@@ -11,3 +10,4 @@ tipoff_utc
 2027-01-02T18:00Z
 2027-01-02T22:00Z
 2027-01-03T00:00Z
+2027-01-03T22:00Z
